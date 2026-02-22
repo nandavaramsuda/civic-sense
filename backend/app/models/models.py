@@ -87,7 +87,8 @@ class User(Base):
     id               = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email            = Column(String(255), unique=True, nullable=True, index=True)
     phone_number     = Column(String(20), unique=True, nullable=True, index=True)
-    password_hash    = Column(String(255), nullable=False)
+    password_hash    = Column(String(255), nullable=True)   # nullable: OTP/Google users have no password
+    google_id        = Column(String(255), unique=True, nullable=True, index=True)
     display_name     = Column(String(100), nullable=False)
     avatar_url       = Column(String(500), nullable=True)
     bio              = Column(Text, nullable=True)

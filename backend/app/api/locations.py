@@ -7,10 +7,10 @@ from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.models.models import LocationType
-from app.schemas.schemas import LocationResponse, LocationHierarchy, GPSRequest
+from app.schemas.schemas import LocationResponse, LocationHierarchy, GPSRequest, NominatimLocationCreate
 from app.services.location_service import (
     resolve_location_hierarchy, get_locations_by_type,
-    get_location_by_id, get_children,
+    get_location_by_id, get_children, find_or_create_from_nominatim,
 )
 
 router = APIRouter(prefix="/locations", tags=["Locations"])
@@ -65,6 +65,19 @@ async def search_locations(
         .order_by(Location.type, Location.name)
         .limit(20)
         .all()
+    )
+
+
+@router.post("/from-nominatim", response_model=LocationResponse)
+async def create_from_nominatim(data: NominatimLocationCreate, db: Session = Depends(get_db)):
+    """Find or create a city location from Nominatim geocoding result."""
+    return find_or_create_from_nominatim(
+        db,
+        name=data.name,
+        lat=data.lat,
+        lng=data.lng,
+        state_name=data.state_name,
+        country_name=data.country_name,
     )
 
 

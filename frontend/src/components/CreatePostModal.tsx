@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { X, Sparkles, Plus, Trash2, MapPin, Eye, EyeOff, ChevronDown, ChevronUp } from 'lucide-react'
+import { useState, useRef } from 'react'
+import { X, Sparkles, Plus, Trash2, MapPin, Eye, EyeOff, ChevronDown, ChevronUp, ImagePlus, Video, X as XIcon } from 'lucide-react'
 import { postsApi, aiApi } from '../services/api'
 import { useLocation } from '../context/LocationContext'
 import type { PostType } from '../types'
@@ -29,12 +29,16 @@ export default function CreatePostModal({ onClose, onCreated }: Props) {
   const [pollQuestion, setPollQuestion] = useState('')
   const [pollOptions, setPollOptions]   = useState(['', ''])
   const [pollDuration, setPollDuration] = useState('3d')
-  const [loading, setLoading]     = useState(false)
-  const [aiLoading, setAiLoading] = useState(false)
-  const [error, setError]         = useState('')
-  const [aiInput, setAiInput]     = useState('')
+  const [loading, setLoading]       = useState(false)
+  const [aiLoading, setAiLoading]   = useState(false)
+  const [error, setError]           = useState('')
+  const [aiInput, setAiInput]       = useState('')
   const [showAIHelper, setShowAIHelper] = useState(false)
-  const [modRejected, setModRejected] = useState(false)
+  const [modRejected, setModRejected]   = useState(false)
+  const [mediaUrls, setMediaUrls]   = useState<string[]>([])
+  const [uploading, setUploading]   = useState(false)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const videoInputRef = useRef<HTMLInputElement>(null)
 
   const meta = POST_TYPE_META[postType]
   const locationLabel = hierarchy?.area?.name ?? hierarchy?.city?.name ?? ''
@@ -55,6 +59,17 @@ export default function CreatePostModal({ onClose, onCreated }: Props) {
     } finally {
       setAiLoading(false)
     }
+  }
+
+  const handleMediaUpload = async (files: FileList | null) => {
+    if (!files || mediaUrls.length >= 4) return
+    setUploading(true)
+    try {
+      const remaining = 4 - mediaUrls.length
+      const toUpload = Array.from(files).slice(0, remaining)
+      const uploaded = await Promise.all(toUpload.map(f => postsApi.uploadMedia(f)))
+      setMediaUrls(prev => [...prev, ...uploaded.map(r => r.url)])
+    } catch { setError('Failed to upload file') } finally { setUploading(false) }
   }
 
   const addTag = () => {
@@ -78,6 +93,7 @@ export default function CreatePostModal({ onClose, onCreated }: Props) {
         tags,
         is_anonymous: isAnon,
         location_id: activeFeedLocationId,
+        media_urls: mediaUrls,
       }
       if (showPoll && pollQuestion.trim()) {
         const validOptions = pollOptions.filter(o => o.trim())
@@ -252,6 +268,45 @@ export default function CreatePostModal({ onClose, onCreated }: Props) {
                 required
                 minLength={10}
               />
+
+              {/* Media upload */}
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden"
+                    onChange={e => handleMediaUpload(e.target.files)} />
+                  <input ref={videoInputRef} type="file" accept="video/*" className="hidden"
+                    onChange={e => handleMediaUpload(e.target.files)} />
+                  <button type="button" onClick={() => imageInputRef.current?.click()}
+                    disabled={uploading || mediaUrls.length >= 4}
+                    className="flex items-center gap-1.5 text-sm text-label-secondary hover:text-primary disabled:opacity-40 transition-colors">
+                    <ImagePlus className="w-4 h-4" /> Photo
+                  </button>
+                  <button type="button" onClick={() => videoInputRef.current?.click()}
+                    disabled={uploading || mediaUrls.length >= 4}
+                    className="flex items-center gap-1.5 text-sm text-label-secondary hover:text-primary disabled:opacity-40 transition-colors">
+                    <Video className="w-4 h-4" /> Video
+                  </button>
+                  {uploading && <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin self-center" />}
+                </div>
+
+                {mediaUrls.length > 0 && (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {mediaUrls.map((url, i) => (
+                      <div key={i} className="relative aspect-square rounded-xl overflow-hidden bg-surface-sunken group">
+                        {/\.(mp4|mov|webm)$/i.test(url)
+                          ? <video src={url} className="w-full h-full object-cover" />
+                          : <img src={url} alt="" className="w-full h-full object-cover" />
+                        }
+                        <button type="button"
+                          onClick={() => setMediaUrls(prev => prev.filter((_, j) => j !== i))}
+                          className="absolute top-1 right-1 w-5 h-5 bg-black/60 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                          <XIcon className="w-3 h-3 text-white" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               {/* Tags */}
               <div className="space-y-2">

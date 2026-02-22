@@ -22,6 +22,17 @@ export const authApi = {
 
   updateLocation: (lat: number, lng: number) =>
     api.put('/auth/me/location', { latitude: lat, longitude: lng }),
+
+  // OTP login
+  sendOtp: (phone: string) =>
+    api.post<{ message: string; dev_otp?: string }>('/auth/otp/send', { phone }).then(r => r.data),
+
+  verifyOtp: (phone: string, otp: string, display_name?: string) =>
+    api.post<AuthResponse>('/auth/otp/verify', { phone, otp, display_name }).then(r => r.data),
+
+  // Google OAuth
+  googleLogin: (id_token: string) =>
+    api.post<AuthResponse>('/auth/google', { id_token }).then(r => r.data),
 };
 
 // ─── Locations ─────────────────────────────────────────────────────────────
@@ -45,6 +56,36 @@ export const locationApi = {
 
   getById: (id: string) =>
     api.get<Location>(`/locations/${id}`).then(r => r.data),
+
+  createFromNominatim: (data: { name: string; lat: number; lng: number; state_name?: string; country_name: string }) =>
+    api.post<Location>('/locations/from-nominatim', data).then(r => r.data),
+};
+
+// ─── Nominatim (OpenStreetMap geocoding) ────────────────────────────────────
+export interface NominatimResult {
+  osm_id: number
+  display_name: string
+  lat: string
+  lon: string
+  address: {
+    city?: string
+    town?: string
+    village?: string
+    suburb?: string
+    state?: string
+    country?: string
+    country_code?: string
+  }
+}
+
+export const nominatimApi = {
+  search: async (q: string): Promise<NominatimResult[]> => {
+    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&addressdetails=1&limit=8`
+    const res = await fetch(url, {
+      headers: { 'Accept-Language': 'en', 'User-Agent': 'CivicSense/1.0' },
+    })
+    return res.json()
+  },
 };
 
 // ─── Feed ──────────────────────────────────────────────────────────────────
@@ -75,6 +116,14 @@ export const postsApi = {
 
   votePoll: (postId: string, optionId: string) =>
     api.post(`/posts/${postId}/poll/vote`, null, { params: { option_id: optionId } }).then(r => r.data),
+
+  uploadMedia: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api.post<{ url: string; type: 'image' | 'video'; filename: string }>(
+      '/posts/upload-media', form, { headers: { 'Content-Type': 'multipart/form-data' } }
+    ).then(r => r.data)
+  },
 };
 
 // ─── AI ────────────────────────────────────────────────────────────────────

@@ -44,12 +44,35 @@ def find_nearest_location(db: Session, lat: float, lng: float, loc_type: Locatio
     return nearest
 
 
+MAX_RESOLVE_KM = 500.0  # If nearest city is farther than this, we have no data for that region
+
+
+def _location_distance(loc: Location, lat: float, lng: float) -> Optional[float]:
+    """Return distance in km from loc to given coords, or None if no geometry."""
+    if loc.geometry is None:
+        return None
+    try:
+        from geoalchemy2.shape import to_shape
+        point = to_shape(loc.geometry)
+        return haversine_distance(lat, lng, point.y, point.x)
+    except Exception:
+        return None
+
+
 def resolve_location_hierarchy(db: Session, lat: float, lng: float) -> dict:
     """
     Given GPS coords, return the full location hierarchy:
     { neighborhood, area, city, state }
+    Returns all nulls if nearest city is beyond MAX_RESOLVE_KM.
     """
     city = find_nearest_location(db, lat, lng, LocationType.CITY)
+
+    # If nearest city is too far away we have no data for this region
+    if city:
+        dist = _location_distance(city, lat, lng)
+        if dist is not None and dist > MAX_RESOLVE_KM:
+            city = None
+
     state = find_nearest_location(db, lat, lng, LocationType.STATE)
     area = None
     neighborhood = None
@@ -112,3 +135,58 @@ def get_locations_by_type(db: Session, loc_type: LocationType) -> list:
 
 def get_children(db: Session, parent_id: str) -> list:
     return db.query(Location).filter(Location.parent_id == parent_id).order_by(Location.name).all()
+
+
+def find_or_create_from_nominatim(
+    db: Session, name: str, lat: float, lng: float,
+    state_name: Optional[str], country_name: str
+) -> Location:
+    """
+    Find or create a city Location from Nominatim geocoding data.
+    Also creates the parent state if it doesn't exist yet.
+    """
+    from geoalchemy2.elements import WKTElement
+
+    # Check if city already exists (same name + country)
+    existing = (
+        db.query(Location)
+        .filter(
+            Location.name == name,
+            Location.type == LocationType.CITY,
+            Location.country == country_name,
+        )
+        .first()
+    )
+    if existing:
+        return existing
+
+    # Find or create parent state
+    state = None
+    if state_name:
+        state = (
+            db.query(Location)
+            .filter(Location.name == state_name, Location.type == LocationType.STATE)
+            .first()
+        )
+        if not state:
+            state = Location(
+                name=state_name,
+                type=LocationType.STATE,
+                country=country_name,
+                geometry=WKTElement(f"POINT({lng} {lat})", srid=4326),
+            )
+            db.add(state)
+            db.flush()
+
+    city = Location(
+        name=name,
+        type=LocationType.CITY,
+        parent_id=state.id if state else None,
+        state_name=state_name,
+        country=country_name,
+        geometry=WKTElement(f"POINT({lng} {lat})", srid=4326),
+    )
+    db.add(city)
+    db.commit()
+    db.refresh(city)
+    return city

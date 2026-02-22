@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     # Media storage (local for now)
     MEDIA_UPLOAD_DIR: str = os.getenv("MEDIA_UPLOAD_DIR", "./uploads")
 
+    # Google OAuth
+    GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "")
+
+    # OTP settings
+    DEV_OTP_BYPASS: bool = os.getenv("DEV_OTP_BYPASS", "true").lower() == "true"
+    OTP_EXPIRY_SECONDS: int = int(os.getenv("OTP_EXPIRY_SECONDS", "600"))
+
     class Config:
         env_file = ".env"
         case_sensitive = True

@@ -12,6 +12,7 @@ alembic==1.13.1
 # Authentication
 python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
+google-auth>=2.27.0
 
 # Validation
 pydantic==2.5.3

@@ -1,25 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Plus, RefreshCw, Ghost, Filter } from 'lucide-react'
+import { Plus, RefreshCw, Ghost } from 'lucide-react'
 import { feedApi } from '../services/api'
 import { useLocation } from '../context/LocationContext'
 import { useAuth } from '../context/AuthContext'
 import Header from '../components/Header'
 import PostCard from '../components/PostCard'
-import FeedTabs from '../components/FeedTabs'
 import CreatePostModal from '../components/CreatePostModal'
 import LoginModal from '../components/LoginModal'
-import type { Post, PostType } from '../types'
-import { POST_TYPE_META } from '../types'
+import type { Post } from '../types'
 import clsx from 'clsx'
-
-const POST_TYPE_FILTERS: { value: PostType | 'all'; label: string }[] = [
-  { value: 'all',            label: 'All' },
-  { value: 'digital_strike', label: '⚡ Strikes' },
-  { value: 'civic_issue',    label: '🏗️ Issues' },
-  { value: 'event',          label: '📅 Events' },
-  { value: 'political_event',label: '🗳️ Political' },
-  { value: 'general',        label: '💬 General' },
-]
 
 export default function Home() {
   const { isAuthenticated }  = useAuth()
@@ -31,8 +20,6 @@ export default function Home() {
   const [page, setPage]             = useState(1)
   const [hasMore, setHasMore]       = useState(false)
   const [total, setTotal]           = useState(0)
-  const [sort, setSort]             = useState<'latest' | 'trending'>('latest')
-  const [typeFilter, setTypeFilter] = useState<PostType | 'all'>('all')
   const [showCreate, setShowCreate] = useState(false)
   const [showLogin, setShowLogin]   = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -48,12 +35,11 @@ export default function Home() {
 
       // Use GPS nearby feed when on neighborhood/area level and have GPS
       if (!manualLocation && activeLevel === 'neighborhood' && gpsCoords) {
-        data = await feedApi.getNearby(gpsCoords.lat, gpsCoords.lng, sort, pageNum)
+        data = await feedApi.getNearby(gpsCoords.lat, gpsCoords.lng, 'latest', pageNum)
       } else {
         data = await feedApi.get({
           location_id: activeFeedLocationId,
-          post_type: typeFilter !== 'all' ? typeFilter : undefined,
-          sort,
+          sort: 'latest',
           page: pageNum,
           page_size: 20,
         })
@@ -72,9 +58,9 @@ export default function Home() {
       setLoadingMore(false)
       setRefreshing(false)
     }
-  }, [activeFeedLocationId, sort, typeFilter, gpsCoords, activeLevel, manualLocation])
+  }, [activeFeedLocationId, gpsCoords, activeLevel, manualLocation])
 
-  // Reload when location/sort/filter changes
+  // Reload when location changes
   useEffect(() => {
     setPage(1)
     loadPosts(1, true)
@@ -109,27 +95,6 @@ export default function Home() {
       <Header />
 
       <main className="max-w-2xl mx-auto px-4 py-4 space-y-4 pb-24">
-
-        {/* Feed tabs + sort */}
-        <FeedTabs sort={sort} onSortChange={s => { setSort(s); setPage(1) }} />
-
-        {/* Post type filter chips */}
-        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-          {POST_TYPE_FILTERS.map(f => (
-            <button
-              key={f.value}
-              onClick={() => setTypeFilter(f.value as PostType | 'all')}
-              className={clsx(
-                'flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-all',
-                typeFilter === f.value
-                  ? 'bg-label-primary text-white'
-                  : 'bg-white text-label-secondary shadow-card hover:bg-surface-sunken'
-              )}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
 
         {/* Feed header */}
         <div className="flex items-center justify-between px-1">
@@ -190,7 +155,7 @@ export default function Home() {
                 </button>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="bg-white rounded-2xl overflow-hidden shadow-card divide-y divide-separator">
                 {posts.map(post => (
                   <PostCard key={post.id} post={post} onUpdate={updatePost} />
                 ))}

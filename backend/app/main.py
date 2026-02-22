@@ -46,6 +46,9 @@ app.include_router(posts.router,     prefix="/api/v1")
 app.include_router(feed.router,      prefix="/api/v1")
 app.include_router(ai.router,        prefix="/api/v1")
 
+# Serve uploaded media files
+app.mount("/media", StaticFiles(directory=settings.MEDIA_UPLOAD_DIR), name="media")
+
 
 @app.get("/")
 async def root():

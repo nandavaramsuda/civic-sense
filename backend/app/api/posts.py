@@ -1,9 +1,11 @@
 """
 CivicSense - Posts API endpoints.
 """
+import os
+import uuid as uuid_lib
 from datetime import datetime, timedelta
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
 from sqlalchemy.orm import Session, joinedload
 
 from app.db.database import get_db
@@ -301,3 +303,43 @@ async def vote_poll(
     option.vote_count += 1
     db.commit()
     return {"status": "voted", "option_id": option_id}
+
+
+# ─── Media Upload ─────────────────────────────────────────────────────────────
+
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+ALLOWED_VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/webm"}
+MAX_IMAGE_BYTES = 10 * 1024 * 1024   # 10 MB
+MAX_VIDEO_BYTES = 100 * 1024 * 1024  # 100 MB
+
+
+@router.post("/upload-media")
+async def upload_media(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    """Upload an image or video file. Returns the public URL."""
+    content_type = file.content_type or ""
+
+    if content_type in ALLOWED_IMAGE_TYPES:
+        max_bytes = MAX_IMAGE_BYTES
+        media_type = "image"
+    elif content_type in ALLOWED_VIDEO_TYPES:
+        max_bytes = MAX_VIDEO_BYTES
+        media_type = "video"
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported file type. Allowed: jpg, png, gif, webp, mp4, mov, webm")
+
+    content = await file.read()
+    if len(content) > max_bytes:
+        limit_mb = max_bytes // (1024 * 1024)
+        raise HTTPException(status_code=400, detail=f"File too large. Maximum {limit_mb}MB for {media_type}s.")
+
+    ext = (file.filename or "file").rsplit(".", 1)[-1].lower()
+    filename = f"{uuid_lib.uuid4().hex}.{ext}"
+    filepath = os.path.join(settings.MEDIA_UPLOAD_DIR, filename)
+
+    with open(filepath, "wb") as f:
+        f.write(content)
+
+    return {"url": f"/media/{filename}", "type": media_type, "filename": filename}

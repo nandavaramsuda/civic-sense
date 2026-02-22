@@ -1,6 +1,8 @@
 """
 CivicSense - Authentication service.
 """
+import random
+import time
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -91,3 +93,53 @@ async def get_optional_user(
         return get_user_by_id(db, user_id)
     except JWTError:
         return None
+
+
+# ─── OTP ──────────────────────────────────────────────────────────────────────
+
+# In-memory OTP store: phone -> (otp_code, expiry_timestamp)
+# For production, swap this with Redis.
+_otp_store: dict[str, tuple[str, float]] = {}
+
+
+def generate_otp() -> str:
+    return ''.join(random.choices('0123456789', k=6))
+
+
+def store_otp(phone: str, otp: str, ttl: int = 600) -> None:
+    _otp_store[phone] = (otp, time.time() + ttl)
+
+
+def verify_and_consume_otp(phone: str, otp: str) -> bool:
+    """Returns True and removes OTP if valid; False otherwise."""
+    entry = _otp_store.get(phone)
+    if not entry:
+        return False
+    stored_otp, expiry = entry
+    if time.time() > expiry:
+        _otp_store.pop(phone, None)
+        return False
+    if stored_otp == otp:
+        _otp_store.pop(phone, None)
+        return True
+    return False
+
+
+# ─── Google OAuth ─────────────────────────────────────────────────────────────
+
+def verify_google_token(id_token: str, client_id: str) -> dict:
+    """
+    Verify a Google ID token and return the user info payload.
+    Raises ValueError on invalid/expired token.
+    """
+    from google.oauth2 import id_token as google_id_token
+    from google.auth.transport import requests as google_requests
+    info = google_id_token.verify_oauth2_token(
+        id_token, google_requests.Request(), client_id
+    )
+    return {
+        "email":     info.get("email", ""),
+        "name":      info.get("name", ""),
+        "picture":   info.get("picture", ""),
+        "google_id": info.get("sub", ""),
+    }

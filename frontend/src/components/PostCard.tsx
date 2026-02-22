@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Heart, MessageCircle, Share2, MapPin, Sparkles, Eye, TrendingUp } from 'lucide-react'
-import { formatDistanceToNow } from 'date-fns'
 import { useNavigate } from 'react-router-dom'
+import { MessageCircle, Heart, Share2, Sparkles, MapPin } from 'lucide-react'
+import { formatDistanceToNow } from 'date-fns'
 import { postsApi } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import PollWidget from './PollWidget'
@@ -11,21 +11,68 @@ import clsx from 'clsx'
 
 interface Props {
   post: Post
-  onUpdate?: (updated: Post) => void
+  onUpdate: (p: Post) => void
 }
 
-export default function PostCard({ post: initialPost, onUpdate }: Props) {
+function MediaGrid({ urls }: { urls: string[] }) {
+  const [lightbox, setLightbox] = useState<string | null>(null)
+  if (!urls.length) return null
+
+  const isVideo = (url: string) => /\.(mp4|mov|webm)$/i.test(url)
+
+  const gridClass =
+    urls.length === 1 ? 'grid-cols-1' :
+    urls.length === 2 ? 'grid-cols-2' :
+    'grid-cols-2'
+
+  return (
+    <>
+      <div className={clsx('grid gap-0.5 rounded-2xl overflow-hidden mt-3', gridClass)}>
+        {urls.slice(0, 4).map((url, i) => (
+          <div
+            key={i}
+            className={clsx(
+              'relative bg-surface-sunken overflow-hidden cursor-pointer group',
+              urls.length === 3 && i === 0 ? 'row-span-2' : '',
+              urls.length === 1 ? 'aspect-video' : 'aspect-square'
+            )}
+            onClick={e => { e.stopPropagation(); if (!isVideo(url)) setLightbox(url) }}
+          >
+            {isVideo(url) ? (
+              <video src={url} className="w-full h-full object-cover" controls preload="metadata" />
+            ) : (
+              <>
+                <img src={url} alt="" className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105" />
+                {urls.length > 4 && i === 3 && (
+                  <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+                    <span className="text-white text-2xl font-bold">+{urls.length - 4}</span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {lightbox && (
+        <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4" onClick={() => setLightbox(null)}>
+          <img src={lightbox} alt="" className="max-w-full max-h-full object-contain rounded-xl" />
+        </div>
+      )}
+    </>
+  )
+}
+
+export default function PostCard({ post, onUpdate }: Props) {
   const navigate = useNavigate()
   const { isAuthenticated } = useAuth()
-  const [post, setPost]           = useState(initialPost)
-  const [liking, setLiking]       = useState(false)
-  const [summary, setSummary]     = useState(post.ai_summary)
-  const [loadingSummary, setLoadingSummary] = useState(false)
-  const [showSummary, setShowSummary]       = useState(!!post.ai_summary)
-
   const meta = POST_TYPE_META[post.post_type]
-  const isTrending = (post.like_count + post.comment_count) >= 20
-  const isHighEngagement = (post.like_count + post.comment_count) >= 20
+
+  const [liking,  setLiking]  = useState(false)
+  const [showSum, setShowSum] = useState(false)
+  const [sumText, setSumText] = useState(post.ai_summary || '')
+  const [sumLoad, setSumLoad] = useState(false)
+  const [copied,  setCopied]  = useState(false)
 
   const handleLike = async (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -33,193 +80,147 @@ export default function PostCard({ post: initialPost, onUpdate }: Props) {
     setLiking(true)
     try {
       const res = await postsApi.like(post.id)
-      const updated = { ...post, is_liked: res.liked, like_count: res.like_count }
-      setPost(updated)
-      onUpdate?.(updated)
-    } catch { /* ignore */ } finally {
-      setLiking(false)
-    }
+      onUpdate({ ...post, is_liked: res.liked, like_count: res.like_count })
+    } catch { /* ignore */ } finally { setLiking(false) }
   }
 
   const handleSummary = async (e: React.MouseEvent) => {
     e.stopPropagation()
-    if (summary) { setShowSummary(!showSummary); return }
-    setLoadingSummary(true)
+    if (sumText) { setShowSum(s => !s); return }
+    setSumLoad(true)
     try {
       const res = await postsApi.getSummary(post.id)
-      setSummary(res.summary)
-      setShowSummary(true)
-    } catch { /* ignore */ } finally {
-      setLoadingSummary(false)
-    }
+      setSumText(res.summary)
+      setShowSum(true)
+    } catch { /* ignore */ } finally { setSumLoad(false) }
   }
 
-  const handleShare = (e: React.MouseEvent) => {
+  const handleShare = async (e: React.MouseEvent) => {
     e.stopPropagation()
-    navigator.clipboard?.writeText(`${window.location.origin}/post/${post.id}`)
+    await navigator.clipboard.writeText(`${window.location.origin}/post/${post.id}`)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
+
+  const authorInitial = post.is_anonymous ? '?' : (post.author?.display_name?.[0]?.toUpperCase() ?? '?')
+  const authorName    = post.is_anonymous ? 'Anonymous' : (post.author?.display_name ?? 'Unknown')
 
   return (
     <article
-      className="card-hover cursor-pointer overflow-hidden animate-fade-in"
+      className="flex gap-3 px-4 py-3 border-b border-separator hover:bg-surface-raised/60 cursor-pointer transition-colors"
       onClick={() => navigate(`/post/${post.id}`)}
     >
-      {/* Type accent bar */}
-      <div className="h-1 w-full" style={{ backgroundColor: meta.color }} />
+      {/* Avatar */}
+      <div className="flex-shrink-0 pt-0.5">
+        <div
+          className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-white"
+          style={{ backgroundColor: meta.color }}
+        >
+          {authorInitial}
+        </div>
+      </div>
 
-      <div className="p-4 space-y-3">
+      {/* Content */}
+      <div className="flex-1 min-w-0">
+
         {/* Header row */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            {/* Avatar */}
-            <div
-              className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-white text-xs font-bold"
-              style={{ backgroundColor: meta.color }}
-            >
-              {post.is_anonymous ? '?' : (post.author?.display_name?.[0]?.toUpperCase() ?? '?')}
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-label-primary leading-none">
-                {post.is_anonymous ? 'Anonymous' : (post.author?.display_name ?? 'Unknown')}
-                {post.author?.is_verified && !post.is_anonymous && (
-                  <span className="ml-1 text-primary text-xs">✓</span>
-                )}
-              </p>
-              <p className="text-xs text-label-tertiary mt-0.5">
-                {formatDistanceToNow(new Date(post.created_at), { addSuffix: true })}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 flex-shrink-0">
-            {isTrending && (
-              <span className="flex items-center gap-0.5 text-xs text-warning font-medium">
-                <TrendingUp className="w-3 h-3" />
-                Hot
-              </span>
-            )}
-            <span className={meta.badgeClass}>
-              {meta.icon} {meta.label}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="font-bold text-[15px] text-label-primary leading-tight">{authorName}</span>
+          <span
+            className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+            style={{ color: meta.color, backgroundColor: `${meta.color}18` }}
+          >
+            {meta.icon} {meta.label}
+          </span>
+          {post.location && (
+            <span className="flex items-center gap-0.5 text-[11px] text-label-quaternary">
+              <MapPin className="w-2.5 h-2.5" />{post.location.name}
             </span>
-          </div>
+          )}
+          <span className="ml-auto text-[12px] text-label-quaternary flex-shrink-0">
+            {formatDistanceToNow(new Date(post.created_at), { addSuffix: true })}
+          </span>
         </div>
 
         {/* Title */}
-        <h3 className="font-semibold text-label-primary leading-snug line-clamp-2">
-          {post.title}
-        </h3>
+        <p className="font-semibold text-[15px] text-label-primary leading-snug mt-0.5">{post.title}</p>
 
-        {/* Content */}
-        <p className="text-sm text-label-secondary leading-relaxed line-clamp-3">
-          {post.content}
-        </p>
+        {/* Body */}
+        <p className="text-[14px] text-label-secondary leading-relaxed mt-1 line-clamp-4">{post.content}</p>
 
-        {/* Location + tags */}
-        {(post.address || post.location || post.tags?.length > 0) && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(post.address || post.location?.name) && (
-              <span className="flex items-center gap-1 text-xs text-label-tertiary">
-                <MapPin className="w-3 h-3" />
-                {post.address ?? post.location?.name}
-              </span>
-            )}
-            {post.tags?.slice(0, 3).map(tag => (
-              <span key={tag} className="text-xs text-primary bg-primary/10 px-2 py-0.5 rounded-full">
-                #{tag}
-              </span>
+        {/* Media grid */}
+        <MediaGrid urls={post.media_urls || []} />
+
+        {/* Poll */}
+        {post.poll && (
+          <div className="mt-3" onClick={e => e.stopPropagation()}>
+            <PollWidget
+              poll={post.poll}
+              postId={post.id}
+              onVoted={(updated: Poll) => onUpdate({ ...post, poll: updated })}
+            />
+          </div>
+        )}
+
+        {/* Tags */}
+        {post.tags?.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {post.tags.map(t => (
+              <span key={t} className="text-[12px] text-primary font-medium hover:underline">#{t}</span>
             ))}
           </div>
         )}
 
-        {/* Poll */}
-        {post.poll && (
-          <PollWidget
-            poll={post.poll}
-            postId={post.id}
-            onVoted={(updatedPoll: Poll) => setPost(p => ({ ...p, poll: updatedPoll }))}
-          />
-        )}
-
         {/* AI Summary */}
-        {showSummary && summary && (
-          <div
-            className="p-3 bg-political-light border border-political-border rounded-xl space-y-1"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-political" />
-              <span className="text-xs font-semibold text-political">AI Summary</span>
-            </div>
-            <p className="text-xs text-label-secondary leading-relaxed">{summary}</p>
+        {showSum && sumText && (
+          <div className="mt-2 p-2.5 bg-political-light border border-political-border rounded-xl" onClick={e => e.stopPropagation()}>
+            <p className="text-[11px] font-semibold text-political mb-1">✨ AI Summary</p>
+            <p className="text-[13px] text-label-secondary leading-relaxed">{sumText}</p>
           </div>
         )}
 
-        {/* Divider */}
-        <div className="divider" />
+        {/* Actions */}
+        <div className="flex items-center gap-0 mt-2.5 -ml-1.5" onClick={e => e.stopPropagation()}>
+          <button
+            onClick={() => navigate(`/post/${post.id}`)}
+            className="flex items-center gap-1.5 px-1.5 py-1 rounded-full text-label-quaternary hover:text-primary hover:bg-primary/10 transition-colors"
+          >
+            <MessageCircle className="w-[18px] h-[18px]" />
+            {post.comment_count > 0 && <span className="text-xs">{post.comment_count}</span>}
+          </button>
 
-        {/* Action bar */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1">
-            {/* Like */}
-            <button
-              onClick={handleLike}
-              className={clsx(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm transition-all duration-150',
-                post.is_liked
-                  ? 'text-danger bg-danger/10 font-medium'
-                  : 'text-label-tertiary hover:text-danger hover:bg-danger/10'
-              )}
-            >
-              <Heart className={clsx('w-4 h-4', post.is_liked && 'fill-current', liking && 'animate-pulse')} />
-              <span>{post.like_count}</span>
-            </button>
-
-            {/* Comments */}
-            <button
-              onClick={(e) => { e.stopPropagation(); navigate(`/post/${post.id}`) }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm text-label-tertiary hover:text-primary hover:bg-primary/10 transition-all"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>{post.comment_count}</span>
-            </button>
-
-            {/* Views */}
-            <div className="flex items-center gap-1 px-2 py-1.5 text-xs text-label-quaternary">
-              <Eye className="w-3.5 h-3.5" />
-              <span>{post.view_count}</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {/* AI Summary button */}
-            {isHighEngagement && (
-              <button
-                onClick={handleSummary}
-                className={clsx(
-                  'flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all',
-                  showSummary
-                    ? 'text-political bg-political-light'
-                    : 'text-label-tertiary hover:text-political hover:bg-political-light'
-                )}
-                title="AI Summary"
-              >
-                {loadingSummary
-                  ? <span className="w-3 h-3 border-2 border-political border-t-transparent rounded-full animate-spin" />
-                  : <Sparkles className="w-3.5 h-3.5" />
-                }
-                <span>Summary</span>
-              </button>
+          <button
+            onClick={handleLike}
+            className={clsx(
+              'flex items-center gap-1.5 px-1.5 py-1 rounded-full transition-colors ml-2',
+              post.is_liked ? 'text-danger' : 'text-label-quaternary hover:text-danger hover:bg-danger/10'
             )}
+          >
+            <Heart className={clsx('w-[18px] h-[18px]', post.is_liked && 'fill-current')} />
+            {post.like_count > 0 && <span className="text-xs">{post.like_count}</span>}
+          </button>
 
-            {/* Share */}
-            <button
-              onClick={handleShare}
-              className="btn-icon"
-              title="Copy link"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <button
+            onClick={handleSummary}
+            className={clsx(
+              'flex items-center gap-1.5 px-1.5 py-1 rounded-full transition-colors ml-2',
+              showSum ? 'text-political' : 'text-label-quaternary hover:text-political hover:bg-political/10'
+            )}
+            title="AI Summary"
+          >
+            {sumLoad
+              ? <span className="w-[18px] h-[18px] border-2 border-political border-t-transparent rounded-full animate-spin" />
+              : <Sparkles className="w-[18px] h-[18px]" />
+            }
+          </button>
+
+          <button
+            onClick={handleShare}
+            className="flex items-center gap-1.5 px-1.5 py-1 rounded-full text-label-quaternary hover:text-primary hover:bg-primary/10 transition-colors ml-2"
+          >
+            <Share2 className="w-[18px] h-[18px]" />
+            {copied && <span className="text-xs text-primary font-medium">Copied!</span>}
+          </button>
         </div>
       </div>
     </article>

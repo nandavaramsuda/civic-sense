@@ -225,3 +225,27 @@ class GPSRequest(BaseModel):
 class UpdateLocationRequest(BaseModel):
     latitude: float
     longitude: float
+
+
+class NominatimLocationCreate(BaseModel):
+    name: str
+    lat: float
+    lng: float
+    state_name: Optional[str] = None
+    country_name: str = "India"
+
+
+# ─── OTP / Google Auth ────────────────────────────────────────────────────────
+
+class OTPSendRequest(BaseModel):
+    phone: str
+
+
+class OTPVerifyRequest(BaseModel):
+    phone: str
+    otp: str
+    display_name: Optional[str] = None   # Optional: set a name for new users
+
+
+class GoogleLoginRequest(BaseModel):
+    id_token: str

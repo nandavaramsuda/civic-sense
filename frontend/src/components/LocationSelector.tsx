@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { X, Search, MapPin, Navigation, ChevronRight } from 'lucide-react'
-import { locationApi } from '../services/api'
+import { locationApi, nominatimApi, type NominatimResult } from '../services/api'
 import { useLocation } from '../context/LocationContext'
 import type { Location } from '../types'
 
@@ -13,23 +13,26 @@ export default function LocationSelector({ onClose }: Props) {
     requestGPS, gpsLoading,
   } = useLocation()
 
-  const [query, setQuery]         = useState('')
-  const [results, setResults]     = useState<Location[]>([])
-  const [searching, setSearching] = useState(false)
-  const [cities, setCities]       = useState<Location[]>([])
+  const [query, setQuery]               = useState('')
+  const [nomResults, setNomResults]     = useState<NominatimResult[]>([])
+  const [searching, setSearching]       = useState(false)
+  const [selecting, setSelecting]       = useState<number | null>(null)
+  const [cities, setCities]             = useState<Location[]>([])
   const [loadingCities, setLoadingCities] = useState(false)
 
   useEffect(() => { loadStates() }, [loadStates])
 
+  // Debounced Nominatim search — covers every city on earth
   useEffect(() => {
-    if (!query.trim() || query.length < 2) { setResults([]); return }
+    if (!query.trim() || query.length < 2) { setNomResults([]); return }
     const timer = setTimeout(async () => {
       setSearching(true)
       try {
-        const res = await locationApi.search(query)
-        setResults(res)
+        const res = await nominatimApi.search(query)
+        // Keep only place-type results (cities, towns, villages, etc.)
+        setNomResults(res.filter(r => r.address.city || r.address.town || r.address.village || r.address.suburb))
       } catch { /* ignore */ } finally { setSearching(false) }
-    }, 300)
+    }, 350)
     return () => clearTimeout(timer)
   }, [query])
 
@@ -39,6 +42,26 @@ export default function LocationSelector({ onClose }: Props) {
       const res = await locationApi.getCities(stateId)
       setCities(res)
     } catch { /* ignore */ } finally { setLoadingCities(false) }
+  }
+
+  // User picks a Nominatim result → save to our DB if needed, then select it
+  const selectNominatimResult = async (r: NominatimResult, idx: number) => {
+    setSelecting(idx)
+    try {
+      const cityName = r.address.city || r.address.town || r.address.village || r.address.suburb || ''
+      const stateName = r.address.state
+      const countryName = r.address.country || 'Unknown'
+      const loc = await locationApi.createFromNominatim({
+        name: cityName || query,
+        lat: parseFloat(r.lat),
+        lng: parseFloat(r.lon),
+        state_name: stateName,
+        country_name: countryName,
+      })
+      setManualLocation(loc)
+      setActiveLevel('city')
+      onClose()
+    } catch { /* ignore */ } finally { setSelecting(null) }
   }
 
   const selectLocation = (loc: Location) => {
@@ -52,10 +75,6 @@ export default function LocationSelector({ onClose }: Props) {
     setActiveLevel('city')
     requestGPS()
     onClose()
-  }
-
-  const typeLabel: Record<string, string> = {
-    neighborhood: 'Neighborhood', area: 'Area', city: 'City', state: 'State', country: 'Country'
   }
 
   return (
@@ -86,26 +105,37 @@ export default function LocationSelector({ onClose }: Props) {
         </div>
 
         <div className="flex-1 overflow-y-auto">
-          {/* Search results */}
-          {results.length > 0 && (
+          {/* Nominatim search results — worldwide cities */}
+          {nomResults.length > 0 && (
             <div className="p-2">
               <p className="section-title px-2 py-1">Search Results</p>
-              {results.map(loc => (
-                <button
-                  key={loc.id}
-                  onClick={() => selectLocation(loc)}
-                  className="w-full flex items-center gap-3 p-3 hover:bg-surface-raised rounded-xl transition-colors text-left"
-                >
-                  <MapPin className="w-4 h-4 text-primary flex-shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-label-primary">{loc.name}</p>
-                    <p className="text-xs text-label-tertiary">
-                      {typeLabel[loc.type]} {loc.city_name ? `· ${loc.city_name}` : ''} {loc.state_name ? `· ${loc.state_name}` : ''}
-                    </p>
-                  </div>
-                </button>
-              ))}
+              {nomResults.map((r, idx) => {
+                const cityName = r.address.city || r.address.town || r.address.village || r.address.suburb || ''
+                const subtitle = [r.address.state, r.address.country].filter(Boolean).join(' · ')
+                return (
+                  <button
+                    key={r.osm_id}
+                    onClick={() => selectNominatimResult(r, idx)}
+                    disabled={selecting !== null}
+                    className="w-full flex items-center gap-3 p-3 hover:bg-surface-raised rounded-xl transition-colors text-left disabled:opacity-60"
+                  >
+                    {selecting === idx
+                      ? <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin flex-shrink-0" />
+                      : <MapPin className="w-4 h-4 text-primary flex-shrink-0" />
+                    }
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-label-primary truncate">{cityName || query}</p>
+                      <p className="text-xs text-label-tertiary truncate">{subtitle}</p>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
+          )}
+
+          {/* No results message */}
+          {query.length >= 2 && !searching && nomResults.length === 0 && (
+            <div className="p-4 text-center text-sm text-label-tertiary">No cities found for "{query}"</div>
           )}
 
           {/* GPS option */}

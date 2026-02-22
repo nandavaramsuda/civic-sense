@@ -38,8 +38,29 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const [manualLocation, setManualLocation] = useState<Location | null>(null);
   const [states, setStates]             = useState<Location[]>([]);
 
+  // IP-based fallback when GPS is unavailable or denied
+  const resolveFromIP = useCallback(async () => {
+    try {
+      const res = await fetch('https://ipapi.co/json/')
+      const data = await res.json()
+      if (data.latitude && data.longitude) {
+        setGpsCoords({ lat: data.latitude, lng: data.longitude })
+        try {
+          const h = await locationApi.resolveGPS(data.latitude, data.longitude)
+          // Only use if we resolved a meaningful hierarchy (city found in our DB)
+          if (h.city || h.state) setHierarchy(h)
+        } catch { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+  }, []);
+
   const requestGPS = useCallback(() => {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      // Browser doesn't support GPS — fall back to IP immediately
+      setGpsLoading(true);
+      resolveFromIP().finally(() => setGpsLoading(false));
+      return;
+    }
     setGpsLoading(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
@@ -51,10 +72,14 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         } catch { /* ignore */ }
         setGpsLoading(false);
       },
-      () => setGpsLoading(false),
+      async () => {
+        // GPS denied or failed — fall back to IP geolocation silently
+        await resolveFromIP();
+        setGpsLoading(false);
+      },
       { timeout: 10000 }
     );
-  }, []);
+  }, [resolveFromIP]);
 
   // Auto-request GPS on mount
   useEffect(() => { requestGPS(); }, [requestGPS]);
